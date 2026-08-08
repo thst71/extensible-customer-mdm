@@ -1,0 +1,130 @@
+= Customer MDM Editor — Requirements
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+
+== Overview
+
+This document captures the functional requirements for the *Customer Master Data
+Management (MDM) Editor* — the application used to maintain the master data described in
+`extensible-customer-database.json` / `extensible-customer-database.sql`.
+
+The domain model consists of the core entities *Customer*, *Organization*, *Person* and
+*Address*, the controlled reference tables *Country*, *State*, *AddressType* and
+*OrganizationType*, the many-to-many junctions *PersonAddress*, *OrganizationAddress* and
+*AddressAddressType*, and the cross-system mapping table *ExternalReference*.
+
+NOTE: Cross-table invariants (tenant consistency, org-tree cycle-freedom) are enforced in
+the *application layer*, complemented by a nightly DB safety-net report — see
+`../PERFORMANCE_CONSIDERATIONS.md`.
+
+== Functional Requirements
+
+[[R-01]]
+=== R-01: Tenant-/Customer-scoped Entity CRUD
+Create, read, update and deactivate `Customer`, `Organization`, `Person` and `Address`,
+always within the context of the owning `Customer` (golden-record root).
+
+Model reference:: `customer_id` on Organization/Person/Address.
+Acceptance::
+* Every record is associated with exactly one Customer.
+* Edits across Customer boundaries are prevented.
+* No hard-delete of referenced entities (restrict / soft-deactivate).
+
+[[R-02]]
+=== R-02: Organization Hierarchy Editor (tree)
+Create and *re-parent* nodes in the N-tier organization tree via `super_organization_id`
+(HQ -> Region -> Branch).
+
+Model reference:: self-referencing FK `Organization.super_organization_id`.
+Acceptance::
+* Drag-and-drop re-parenting.
+* *Cycle-freedom* and `child.customer_id == parent.customer_id` validated before save.
+* Root node has `super_organization_id = NULL`.
+
+[[R-03]]
+=== R-03: Managed Reference / Master Data
+Admin maintenance of the lookup tables `Country`, `State`, `AddressType`,
+`OrganizationType` as controlled vocabularies.
+
+Model reference:: `iso_code`, `default_name`, sentinel rows (`ZZZ` / "N/A").
+Acceptance::
+* `iso_code` enforces `^[A-Z]{3}$`.
+* Stateless countries use the N/A sentinel row.
+* Reference data is editable only by the _Reference-Data-Steward_ role.
+
+[[R-04]]
+=== R-04: Relationship / Assignment Management (M:N)
+Assign addresses to Person/Organization and type addresses.
+
+Model reference:: junctions `PersonAddress`, `OrganizationAddress`, `AddressAddressType`.
+Acceptance::
+* Multiple assignments without duplicates.
+* An address may carry several `AddressType` values (e.g. Billing + Shipping).
+* Detaching an assignment does not delete the address itself.
+
+[[R-05]]
+=== R-05: Cross-Table Invariant Validation at Edit Time
+Validate consistency rules in the editor before persisting.
+
+Model reference:: `Person.customer_id == Organization.customer_id`,
+`Address.customer_id == Organization.customer_id`.
+Acceptance::
+* Violations produce clear, field-level error messages.
+* Complemented by the nightly DB safety-net report for foreign write paths.
+
+[[R-06]]
+=== R-06: Field and Format Validation
+Validate mandatory fields, formats and address completeness inline.
+
+Model reference:: NOT NULL columns (`name`, `lastname`, `address_1`, `zip`, `city`),
+`Address.label` default "unnamed".
+Acceptance::
+* Save is blocked on invalid/missing mandatory values.
+* ISO-code, ZIP and country validation.
+* Optional address lines (`address_2/3`) allowed.
+
+[[R-07]]
+=== R-07: Search, Filter and Dedup / Match-&-Merge
+Search the data set and merge duplicates (core MDM function).
+
+Model reference:: `Person(name,lastname)`, `Organization`, `Address`.
+Acceptance::
+* Fuzzy matching on name/address.
+* Merge with *survivorship rules*.
+* All FK / junction references are re-pointed to the surviving record (no orphans).
+
+[[R-08]]
+=== R-08: Audit Trail and Change History
+Traceability of "who changed what when".
+
+Model reference:: `created_at/by`, `updated_at/by` on all tables; `updated_at` via DB trigger.
+Acceptance::
+* Editor shows last editor/timestamp.
+* Per-record history view.
+* Compatible with CDC / data warehouse (SCD Type 2 downstream).
+
+[[R-09]]
+=== R-09: External System Reference Mapping
+Maintain and display cross-system identities (SAP/Salesforce/Stripe).
+
+Model reference:: `ExternalReference (system_name, entity_type, external_id)`.
+Acceptance::
+* Create/display mappings per MDM entity.
+* Race-safe uniqueness via `UNIQUE (system_name, entity_type, external_id)`.
+* Reverse lookup "all external ids for this entity".
+
+[[R-10]]
+=== R-10: RBAC plus Stewardship Workflow (Draft -> Review -> Approve)
+Role-based permissions and an approval workflow with concurrency protection.
+
+Model reference:: scopes anchored to `Customer.id` / `Organization.id`; concurrent edits.
+Acceptance::
+* Permissions per Customer/Organization scope.
+* Draft / review steps for critical changes.
+* *Optimistic concurrency* (version / `updated_at` check) prevents lost updates.
+
+NOTE: For this iteration, permission enforcement is *not* implemented; the enforcement
+points are stubbed and clearly marked (see architecture and backlog).
+

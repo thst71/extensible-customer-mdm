@@ -1,0 +1,112 @@
+= Customer MDM Editor — Technical Architecture
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+
+== Goals & Scope
+
+A three-tier web application to maintain the Customer MDM master data:
+
+* *Web Application* — Angular + Angular Material SPA (data stewards' UI).
+* *BFF (Backend for Frontend)* — NestJS; frontend-shaped aggregation, session boundary,
+  and the place where authentication/authorization *would* be enforced.
+* *REST API* — Spring Boot domain backend that owns business rules, invariants and
+  persistence to *PostgreSQL*.
+
+IMPORTANT: In this iteration authorization is *not* enforced. Every enforcement point is
+implemented as a stub, marked consistently with `PERMISSION-CHECK` so it can be grepped and
+wired up later.
+
+== C4-ish Component View
+
+[source]
+----
+              ┌──────────────────────────────────────────────┐
+              │                Browser (SPA)                 │
+              │   Angular 22 + Angular Material               │
+              │   - Feature modules: customers, orgs (tree), │
+              │     persons, addresses, reference-data,      │
+              │     external-refs, merge, audit              │
+              │   - AuthGuard / hasPermission directive      │
+              │     (STUB: always allow)                     │
+              └───────────────┬──────────────────────────────┘
+                              │ HTTPS (JSON, BFF-shaped DTOs)
+                              ▼
+              ┌──────────────────────────────────────────────┐
+              │                BFF (NestJS)                  │
+              │  - Session/cookie boundary                   │
+              │  - PermissionGuard (STUB: always allow)      │
+              │  - Aggregation endpoints for screens         │
+              │  - Proxctopus to REST API                    │
+              └───────────────┬──────────────────────────────┘
+                              │ HTTP (internal, service token)
+                              ▼
+              ┌──────────────────────────────────────────────┐
+              │            REST API (Spring Boot)            │
+              │  Controllers → Services → Repositories       │
+              │  - Cross-table invariant validation (R-05)   │
+              │  - Org-tree cycle-freedom (R-02)             │
+              │  - Match/Merge with re-pointing (R-07)       │
+              │  - PermissionChecker (STUB: always allow)    │
+              │  - Optimistic concurrency (@Version)         │
+              └───────────────┬──────────────────────────────┘
+                              │ JDBC
+                              ▼
+              ┌──────────────────────────────────────────────┐
+              │                 PostgreSQL                   │
+              │  - DDL from extensible-customer-database.sql │
+              │  - FK / CHECK / UNIQUE + updated_at trigger  │
+              │  - Flyway migrations                         │
+              └──────────────────────────────────────────────┘
+----
+
+== Technology Choices
+
+[cols="1,2,3",options="header"]
+|===
+| Layer | Technology | Rationale
+| Web | Angular 22, Angular Material (M3), RxJS, `@angular/build` (esbuild/Vite) | Requested stack; Material tree fits R-02. Modern esbuild builder avoids the deprecated webpack toolchain.
+| BFF | NestJS (TypeScript) | Shares language/DI with Angular; clean guard/interceptor model for the auth boundary.
+| API | Spring Boot 3.3, Java 21, Spring Web, Spring Data JPA, Bean Validation | Mature domain backend; declarative validation + `@Version` concurrency.
+| DB | PostgreSQL 16 | Target DBMS of the model; native `uuid`, CHECK, partial/unique indexes.
+| Migrations | Flyway | Reuses the existing PostgreSQL DDL verbatim as `V1__init.sql`.
+| Build | Maven (api), npm (bff, web) | Standard per ecosystem.
+|===
+
+== API Layering (Spring Boot)
+
+`web` (controllers/DTOs) -> `service` (business rules, invariants, permission stubs) ->
+`repository` (Spring Data JPA) -> `domain` (JPA entities).
+
+* *DTOs* decouple the wire contract from JPA entities.
+* *Services* own the cross-table invariants (R-05), org-tree cycle checks (R-02) and
+  merge/re-pointing (R-07).
+* *Optimistic concurrency* via a JPA `@Version` column on mutable entities (R-10).
+* *Audit* fields (`created_*/updated_*`) filled by an `AuditContext` (actor from request);
+  `updated_at` is additionally maintained by the DB trigger.
+
+== Security Model (design, enforcement STUBBED)
+
+* Scopes anchor to `Customer.id` and `Organization.id` (R-10).
+* Roles (design): `DATA_STEWARD`, `REFERENCE_DATA_STEWARD`, `APPROVER`, `READER`.
+* Enforcement points, all stubbed and greppable via the token `PERMISSION-CHECK`:
+  ** *Web*: `PermissionService.can()` + `hasPermission` structural directive + `authGuard`.
+  ** *BFF*: `PermissionGuard` (NestJS) on every route.
+  ** *API*: `PermissionChecker.require(action, scope)` called at the start of each service
+     mutation; default implementation `AllowAllPermissionChecker` returns success.
+
+== Cross-Cutting Concerns
+
+* *Validation*: Bean Validation on DTOs (R-06) + service-level invariants (R-05, R-02).
+* *Error contract*: RFC-7807 `application/problem+json` from the API, passed through by BFF.
+* *Concurrency*: `@Version`; conflicting writes -> HTTP 409.
+* *Audit/History*: write path stamps actor; read path exposes last editor; full history is a
+  future CDC-backed view (R-08).
+
+== Environments & Run
+
+* Local: `docker compose up` (PostgreSQL) -> `mvn spring-boot:run` (api :8081) ->
+  `npm run start:dev` (bff :3000) -> `npm start` (web :4200, proxied to BFF).
+* See each module's `README` for details.
+

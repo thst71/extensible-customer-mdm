@@ -1,0 +1,14 @@
+# ---- Java / Maven (api) ----
+api/target/
+
+# ---- Node (bff, web) ----
+bff/node_modules/
+bff/dist/
+web/node_modules/
+web/dist/
+web/.angular/
+
+# ---- misc ----
+*.log
+.DS_Store
+

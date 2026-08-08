@@ -1,0 +1,91 @@
+= Customer MDM Editor — Delivery Backlog
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+
+Backlog derived from the requirements (`requirements.adoc`) and architecture
+(`architecture.adoc`). Stories map to requirement IDs `R-01..R-10`.
+
+Legend: [x] implemented in this iteration · [~] partially/stubbed · [ ] planned.
+Permission enforcement is deliberately STUBBED (token `PERMISSION-CHECK`).
+
+== EPIC A — Foundation & Platform
+
+* [x] A-1: Repo layout `api/`, `bff/`, `web/`; module READMEs.
+* [x] A-2: PostgreSQL via Docker Compose.
+* [x] A-3: Flyway migration `V1__init.sql` reusing the existing DDL (+ `version` column for
+  optimistic concurrency, + `active` flag for soft-deactivate). (R-01, R-10)
+* [x] A-4: Global error contract (RFC-7807) + concurrency 409 mapping. (R-10)
+* [~] A-5: `PermissionChecker` (API), `PermissionGuard` (BFF), `authGuard`/`hasPermission`
+  (Web) — all STUBBED allow-all. (R-10)
+
+== EPIC B — Core Entity CRUD (R-01, R-06)
+
+* [x] B-1: Customer CRUD (create/read/update/deactivate).
+* [x] B-2: Organization CRUD, Customer-scoped.
+* [x] B-3: Person CRUD, Customer-scoped.
+* [x] B-4: Address CRUD, Customer-scoped.
+* [x] B-5: Bean Validation on DTOs (mandatory fields, formats). (R-06)
+* [x] B-6: Soft-deactivate instead of hard delete for referenced entities. (R-01)
+
+== EPIC C — Organization Hierarchy (R-02)
+
+* [x] C-1: Get org tree for a Customer (materialized in service).
+* [x] C-2: Re-parent endpoint (`super_organization_id`).
+* [x] C-3: Cycle-freedom validation on re-parent/create.
+* [x] C-4: Same-tenant parent/child validation.
+* [x] C-5: Angular Material tree view + re-parent action.
+
+== EPIC D — Reference / Master Data (R-03)
+
+* [x] D-1: CRUD for Country (with `iso_code` regex), State, AddressType, OrganizationType.
+* [x] D-2: Seed sentinel rows (`ZZZ` country, `N/A` state).
+* [~] D-3: Restrict editing to `REFERENCE_DATA_STEWARD` (STUB permission point). (R-03, R-10)
+
+== EPIC E — Relationships / Assignments (R-04)
+
+* [x] E-1: Attach/detach Address to Person (`PersonAddress`).
+* [x] E-2: Attach/detach Address to Organization (`OrganizationAddress`).
+* [x] E-3: Assign/remove AddressType on Address (`AddressAddressType`).
+* [x] E-4: Duplicate-assignment protection (composite PK / upsert).
+
+== EPIC F — Invariant Validation (R-05)
+
+* [x] F-1: `Person.customer_id == Organization.customer_id` on create/update.
+* [x] F-2: `Address.customer_id == parent.customer_id` on assignment.
+* [x] F-3: Field-level error payloads surfaced to the UI.
+* [ ] F-4: Nightly DB safety-net report job (documented; not scheduled here).
+
+== EPIC G — Search & Match/Merge (R-07)
+
+* [x] G-1: Search Persons/Organizations/Addresses (filter by name/city/...).
+* [~] G-2: Duplicate candidate finder (simple normalized-equality matcher; fuzzy TODO).
+* [x] G-3: Merge endpoint with survivorship + re-pointing of FK/junction references.
+
+== EPIC H — External References (R-09)
+
+* [x] H-1: ExternalReference CRUD (polymorphic `entity_type` + `entity_id`).
+* [x] H-2: Unique mapping enforcement `(system_name, entity_type, external_id)`.
+* [x] H-3: Reverse lookup: all external ids for an MDM entity.
+
+== EPIC I — Audit & Concurrency (R-08, R-10)
+
+* [x] I-1: Stamp `created_by/at`, `updated_by/at` from `AuditContext` (actor header).
+* [x] I-2: Optimistic concurrency via `@Version`; 409 on conflict.
+* [~] I-3: History view endpoint (returns current audit snapshot; CDC history TODO).
+
+== EPIC J — Web Application (Angular + Material)
+
+* [x] J-1: App shell, routing, Material theme.
+* [x] J-2: Customers list/detail; Persons/Addresses screens.
+* [x] J-3: Organization tree screen (EPIC C).
+* [x] J-4: External references screen.
+* [~] J-5: Merge UI (calls G-3).
+* [~] J-6: `authGuard` + `hasPermission` directive (STUB allow-all). (R-10)
+
+== Non-Functional / Notes
+
+* Permission enforcement intentionally deferred; all points stubbed and greppable.
+* Fuzzy matching (G-2) and CDC-based history (I-3, F-4) are explicitly out-of-scope stubs.
+

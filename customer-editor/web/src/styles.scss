@@ -1,0 +1,20 @@
+@use '@angular/material' as mat;
+
+// Angular Material v22 uses the Material 3 (M3) Sass theming API.
+// mat.theme() sets up system-level design tokens from prebuilt palettes.
+html {
+  color-scheme: light;
+  @include mat.theme((
+    color: (
+      primary: mat.$azure-palette,
+      tertiary: mat.$blue-palette,
+    ),
+    typography: Roboto,
+    density: 0,
+  ));
+}
+
+html, body { height: 100%; margin: 0; }
+.container { padding: 16px; }
+.spacer { flex: 1 1 auto; }
+
